@@ -10,12 +10,14 @@ The `feature-*` skills form a pipeline: plan a feature locally, build it on a re
 feature-plan → feature-dispatch → feature-review → feature-pr
 ```
 
+After `feature-dispatch` starts the worker it waits for it, and `feature-review` begins automatically when the worker reports `DONE`. `feature-pr` removes the worktrees, branches and workflow files for the feature once the PR is open.
+
 | Skill | What it does |
 | --- | --- |
 | [`feature-plan`](skills/feature-plan/SKILL.md) | Plans a feature with you and writes a self-contained plan file a remote agent can build without further questions. |
 | [`feature-dispatch`](skills/feature-dispatch/SKILL.md) | Hands the plan to a worker agent on a remote host via `rex`. The worker builds it in a git worktree, pushes a `feature/<slug>` branch and reports status. |
 | [`feature-review`](skills/feature-review/SKILL.md) | Fetches the pushed branch into a local worktree, checks it against the plan, runs verification, opens a diff tab in `rex` and reports findings. |
-| [`feature-pr`](skills/feature-pr/SKILL.md) | After you've reviewed the branch, opens a GitHub PR with `gh` (title and body built from the plan, worker status and review) and offers cleanup. It never merges. |
+| [`feature-pr`](skills/feature-pr/SKILL.md) | After you've reviewed the branch, opens a GitHub PR with `gh` (title and body built from the plan, worker status and review) and then removes the feature's worktrees, local branches, tabs and workflow files. It never merges. |
 
 ### Requirements
 

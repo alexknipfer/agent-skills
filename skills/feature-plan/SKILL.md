@@ -39,7 +39,7 @@ Files to create or change, patterns to follow (cite existing files), and decisio
 What the worker must not touch.
 
 ## Verification
-Exact commands that must pass before finishing (typecheck, lint, tests, evals).
+Exact commands that must pass before finishing (typecheck, lint, tests, evals). Ignored `.env*` files are copied into the worktree, so list evals and anything else that needs credentials.
 ```
 
 Write every path relative to the repo root. Include the decisions made in conversation. The worker can't ask you about them.

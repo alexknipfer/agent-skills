@@ -39,11 +39,13 @@ rex -S "$HOST" run --wait --focus=false --json -- bash -lc "
   git fetch origin
   mkdir -p ~/Projects/.worktrees/$repo ~/.feature-workflow/$repo/$slug
   git worktree add ~/Projects/.worktrees/$repo/$slug -b feature/$slug origin/$base
+  # git worktrees don't copy ignored files such as .env.local; the worker needs them for evals and tests
+  for f in ~/Projects/$repo/.env*; do [ -f \"\$f\" ] && cp \"\$f\" ~/Projects/.worktrees/$repo/$slug/; done; true
 "
 rex cp "$wf/plan.md" "$HOST:.feature-workflow/$repo/$slug/plan.md"
 ```
 
-If the branch or worktree already exists, stop and ask. Don't reuse or delete it.
+If the branch or worktree already exists on the host, or the branch exists on origin (`git ls-remote --heads origin feature/$slug`), stop and ask. Don't reuse or delete it.
 
 ## 2. Start the worker
 
@@ -56,8 +58,12 @@ rex -S "$HOST" new "$repo" --json
 
 Run opencode in the worktree. `opencode run` is non-interactive and exits when the agent finishes. `--auto` approves permissions that aren't explicitly denied, which is safe only because the worktree is isolated.
 
+Pass the user's git identity so the worker's commits aren't authored by a placeholder (hosts often have no git identity). These values aren't secrets.
+
 ```sh
-rex -S "$HOST" window new "$slug" -s "$remote_session" --keep-open --focus=false --json -- \
+rex -S "$HOST" window new "$slug" -s "$remote_session" --keep-open --focus=false --json \
+  --env GIT_AUTHOR_NAME="$(git config user.name)" --env GIT_AUTHOR_EMAIL="$(git config user.email)" \
+  --env GIT_COMMITTER_NAME="$(git config user.name)" --env GIT_COMMITTER_EMAIL="$(git config user.email)" -- \
   bash -ic "cd ~/Projects/.worktrees/$repo/$slug && exec opencode run --auto --title 'worker: $slug' \
   -f ~/.feature-workflow/$repo/$slug/plan.md \
   'You are a worker agent. Implement the attached plan completely in this worktree. Follow the worker contract in the plan directory: ~/.feature-workflow/$repo/$slug/CONTRACT.md'"
@@ -73,21 +79,31 @@ Before starting, write the worker contract to the host (`~/.feature-workflow/$re
 2. Read AGENTS.md and the plan. Install dependencies if needed.
 3. Make small, meaningful commits with clear messages.
 4. Run every command in the plan's Verification section. Fix failures.
-5. Push: `git push -u origin feature/<slug>`.
-6. Write `status` in this directory. First line is `DONE`, `BLOCKED` or `FAILED`. Then a summary of what changed, the verification results, and any open questions or deviations from the plan.
-7. Don't ask questions. If the plan is ambiguous, pick the simplest reading and note it in `status`. If you can't continue, write `BLOCKED` with the reason.
+5. Push: `git push -u origin feature/<slug>`. Then confirm it landed: `git ls-remote --heads origin feature/<slug>` must print your commit. If it doesn't, the push failed: fix it or write `FAILED`.
+6. Write `status` in this directory. First line is `DONE`, `BLOCKED` or `FAILED`. Then a summary of what changed, the verification results, and any open questions or deviations from the plan. Write `DONE` only after the push is confirmed.
+7. Ignored files such as `.env.local` were copied into the worktree so verification can run. Never commit them. Run every Verification command, including evals. Don't report one as skipped for missing credentials without first checking the worktree's `.env*` files.
+8. Don't ask questions. If the plan is ambiguous, pick the simplest reading and note it in `status`. If you can't continue, write `BLOCKED` with the reason.
 Never merge, force-push or push to the base branch.
 ```
 
-## 3. Monitor
+## 3. Wait, then review automatically
 
-Don't poll in a loop. Check when the user asks, or use `rex -S "$HOST" wait "$worker_block" --for 30s --json`.
+Don't poll in a loop, and don't wait for the user to ask. The worker's tab ends when `opencode run` exits, and `rex wait` returns then. Right after starting the worker, tell the user it is running, then block on it in the background so you are notified when it finishes:
 
 ```sh
-rex -S "$HOST" capture -b "$worker_block" --trim | tail -n 40
-rex -S "$HOST" run --wait --json -- cat ~/.feature-workflow/$repo/$slug/status
+rex -S "$HOST" wait "$worker_block" --json      # run with the shell tool's background option
 ```
 
-Report to the user: worker running, `DONE`, `BLOCKED` or `FAILED`, with the summary. Name the host. The user can watch live by opening the host session in the Rex app. `rex -C <client> do session.select session_id=...` works if Remote Control is on.
+If the harness can't run background commands, run `rex -S "$HOST" wait "$worker_block" --for 10m --json` repeatedly instead, checking nothing else between runs. A timeout doesn't mean the worker failed.
 
-When the worker is `DONE`, tell the user the branch is pushed and offer the `feature-review` skill.
+When the wait returns, read the result:
+
+```sh
+rex -S "$HOST" run --wait --json -- cat ~/.feature-workflow/$repo/$slug/status
+rex -S "$HOST" capture -b "$worker_block" --trim | tail -n 40   # if the status file is missing
+```
+
+- `DONE`: tell the user in one line, then **start the `feature-review` skill immediately**. Don't ask first.
+- `BLOCKED`, `FAILED`, or no status file: report the reason and the host, and stop. Don't review.
+
+The user can watch live by opening the host session in the Rex app. `rex -C <client> do session.select session_id=...` works if Remote Control is on.

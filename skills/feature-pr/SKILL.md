@@ -1,6 +1,6 @@
 ---
 name: feature-pr
-description: Open a GitHub pull request for a feature branch after the user has finished reviewing it (feature-review). It builds the title and body from the plan, worker status and review, creates the PR with gh, then offers cleanup. Use when the user approves a reviewed feature and asks to create or open a PR.
+description: Open a GitHub pull request for a feature branch after the user has finished reviewing it (feature-review). It builds the title and body from the plan, worker status and review, creates the PR with gh, then cleans up. Use when the user approves a reviewed feature and asks to create or open a PR.
 ---
 
 # Feature PR
@@ -52,13 +52,24 @@ Save the body to `$wf/pr-body.md`. Run `gh` on this machine. If `gh` is missing 
 gh pr create --head feature/$slug --base <base> --title "<title>" --body-file "$wf/pr-body.md" --draft
 ```
 
-Save the URL to `$wf/pr-url`. Open it for the user with `rex open <url>` if they want to see it. Report the URL.
+Open it for the user with `rex open <url>` if they want to see it. Keep the URL for your final report.
 
 ## 4. Clean up
 
-Ask before removing anything. The PR needs the remote branch, so never delete that.
+Once the PR is created, clean up everything for this feature without asking. The PR needs the remote branch, so never delete that.
 
-- Local review worktree: `git worktree remove ../.worktrees/$repo/$slug`
-- Host worktree: `rex -S "Home Server" run --wait --json -- bash -lc "cd ~/Projects/$repo && git worktree remove ~/Projects/.worktrees/$repo/$slug"`
-- Close the worker tab with `rex window close`, or `rex kill` the host session if no other workers run in it.
-- Keep `~/.feature-workflow/$repo/$slug/` until the PR is merged. It holds the plan and review.
+```sh
+# local review worktree and its copied .env files
+git worktree remove --force ../.worktrees/$repo/$slug
+# host worktree, local branch and workflow files
+rex -S "Home Server" run --wait --json -- bash -lc "cd ~/Projects/$repo && git worktree remove --force ~/Projects/.worktrees/$repo/$slug; git branch -D feature/$slug; rm -rf ~/.feature-workflow/$repo/$slug"
+# local workflow files (plan, status, review, PR body, URL)
+rm -rf "$wf"
+```
+
+Then:
+- Close the review tab and any worker tab (`rex window close`). Kill the host session with `rex kill` only if no other worker runs in it.
+- Remove now-empty `.worktrees/$repo`, `.worktrees`, and `.feature-workflow/$repo` directories (`rmdir`, ignoring errors).
+- Run `git worktree prune` locally and on the host, then list worktrees on both to confirm.
+
+Report the PR URL last, since `$wf/pr-url` is deleted. If creating the PR failed, don't clean up.
