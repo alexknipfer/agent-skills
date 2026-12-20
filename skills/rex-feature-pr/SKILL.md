@@ -1,9 +1,9 @@
 ---
-name: feature-pr
-description: Open a GitHub pull request for a feature branch after the user has finished reviewing it (feature-review). It builds the title and body from the plan, worker status and review, creates the PR with gh, then cleans up. Use when the user approves a reviewed feature and asks to create or open a PR.
+name: rex-feature-pr
+description: Open a GitHub pull request for a feature branch after the user has finished reviewing it (rex-feature-review). It builds the title and body from the plan, worker status and review, creates the PR with gh, then cleans up. Use when the user approves a reviewed feature and asks to create or open a PR.
 ---
 
-# Feature PR
+# Rex feature PR
 
 Final step of plan → dispatch → review. Open a PR for `feature/<slug>`, which the worker already pushed. Don't merge.
 
@@ -11,13 +11,14 @@ Final step of plan → dispatch → review. Open a PR for `feature/<slug>`, whic
 repo=<basename of git root>
 slug=<plan slug>
 wf="$HOME/.feature-workflow/$repo/$slug"
+HOST=$(jq -r .host "$wf/dispatch.json")   # read now: cleanup deletes $wf
 ```
 
 ## 1. Check it's ready
 
-- The user has completed review and wants a PR. If review isn't done, offer `feature-review` first.
+- The user has completed review and wants a PR. If review isn't done, offer `rex-feature-review` first.
 - If review requested changes that haven't been addressed, stop.
-- The worker's `status` is `DONE`. Copy it with `rex cp "Home Server:.feature-workflow/$repo/$slug/status" "$wf/status"` if it isn't local.
+- The worker's `status` is `DONE`. Copy it with `rex cp "$HOST:.feature-workflow/$repo/$slug/status" "$wf/status"` if it isn't local.
 - The branch exists on origin: `git ls-remote --exit-code --heads origin feature/$slug`.
 - No PR exists yet: `gh pr list --head feature/$slug --state all`. If one does, report its URL and stop.
 
@@ -46,7 +47,7 @@ Write only what happened. Don't invent test results. Show the user the title and
 
 ## 3. Create it
 
-Save the body to `$wf/pr-body.md`. Run `gh` on this machine. If `gh` is missing or `gh auth status` fails, tell the user and stop.
+Save the body to `$wf/pr-body.md`. Run `gh` on this machine. If `gh` is missing or `gh auth status` fails, tell the user and stop. After it succeeds, set `state` to `pr-open` in `$wf/dispatch.json`.
 
 ```sh
 gh pr create --head feature/$slug --base <base> --title "<title>" --body-file "$wf/pr-body.md" --draft
@@ -62,7 +63,7 @@ Once the PR is created, clean up everything for this feature without asking. The
 # local review worktree and its copied .env files
 git worktree remove --force ../.worktrees/$repo/$slug
 # host worktree, local branch and workflow files
-rex -S "Home Server" run --wait --json -- bash -lc "cd ~/Projects/$repo && git worktree remove --force ~/Projects/.worktrees/$repo/$slug; git branch -D feature/$slug; rm -rf ~/.feature-workflow/$repo/$slug"
+rex -S "$HOST" run --wait --json -- bash -lc "cd ~/Projects/$repo && git worktree remove --force ~/Projects/.worktrees/$repo/$slug; git branch -D feature/$slug; rm -rf ~/.feature-workflow/$repo/$slug"
 # local workflow files (plan, status, review, PR body, URL)
 rm -rf "$wf"
 ```

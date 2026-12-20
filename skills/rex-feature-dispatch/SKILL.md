@@ -1,18 +1,18 @@
 ---
-name: feature-dispatch
-description: Hand a feature plan to a worker agent on the remote home server using rex. The worker builds it in a git worktree, pushes a branch and reports status. Use after feature-plan, when the user says to dispatch, send to the worker, or build on the server.
+name: rex-feature-dispatch
+description: Hand a feature plan to a worker agent on a remote Rex host. The worker builds it in a git worktree, pushes a branch and reports status. Normally started by rex-orchestrator, which picks the host. Use after rex-feature-plan, when the user says to dispatch, send to the worker, or build on the server.
 ---
 
-# Feature dispatch
+# Rex feature dispatch
 
-Runs a worker for a plan from `feature-plan` on the Rex host **Home Server** (change `HOST` below if the user names another). Load the `rex` skill first if you haven't. Its rules apply, including to `-S`: pass the host's full label before the command and set paths for the host, not this machine.
+Runs a worker for a plan from `rex-feature-plan` on a Rex host. The host is chosen by `rex-orchestrator` and recorded in `$wf/dispatch.json`. If that file doesn't exist yet, run the orchestrator's host selection first. Don't default to a host. Load the `rex` skill first if you haven't. Its rules apply, including to `-S`: pass the host's full label before the command and set paths for the host, not this machine.
 
 ```sh
-HOST="Home Server"
 repo=<basename of git root>      # for example spotify-agent
 slug=<plan slug>
 base=main                        # from the plan
 wf="$HOME/.feature-workflow/$repo/$slug"   # same layout locally and on the host
+HOST=$(jq -r .host "$wf/dispatch.json")    # label chosen by rex-orchestrator
 ```
 
 ## 0. Preconditions
@@ -69,7 +69,13 @@ rex -S "$HOST" window new "$slug" -s "$remote_session" --keep-open --focus=false
   'You are a worker agent. Implement the attached plan completely in this worktree. Follow the worker contract in the plan directory: ~/.feature-workflow/$repo/$slug/CONTRACT.md'"
 ```
 
-Save `.block_ids[0]` as `worker_block`. Record it in `$wf/dispatch.json` locally, with host, session, block, branch and time, so a later session can find it.
+Save `.block_ids[0]` as `worker_block`. Add it to `$wf/dispatch.json` locally, keeping the `host_id` and `host` the orchestrator wrote, so a later session can find it:
+
+```sh
+jq --arg s "$remote_session" --arg b "$worker_block" --arg br "feature/$slug" --arg t "$(date -u +%FT%TZ)" \
+  '. + {session:$s, block:$b, branch:$br, started:$t, state:"dispatched"}' "$wf/dispatch.json" > "$wf/dispatch.json.tmp" \
+  && mv "$wf/dispatch.json.tmp" "$wf/dispatch.json"
+```
 
 Before starting, write the worker contract to the host (`~/.feature-workflow/$repo/$slug/CONTRACT.md`) with:
 
@@ -103,7 +109,9 @@ rex -S "$HOST" run --wait --json -- cat ~/.feature-workflow/$repo/$slug/status
 rex -S "$HOST" capture -b "$worker_block" --trim | tail -n 40   # if the status file is missing
 ```
 
-- `DONE`: tell the user in one line, then **start the `feature-review` skill immediately**. Don't ask first.
+Record the outcome in `dispatch.json` by setting `state` to `done`, `blocked` or `failed` (a missing status file counts as `failed`), using the same `jq` pattern as above.
+
+- `DONE`: tell the user in one line, then **start the `rex-feature-review` skill immediately**. Don't ask first.
 - `BLOCKED`, `FAILED`, or no status file: report the reason and the host, and stop. Don't review.
 
 The user can watch live by opening the host session in the Rex app. `rex -C <client> do session.select session_id=...` works if Remote Control is on.

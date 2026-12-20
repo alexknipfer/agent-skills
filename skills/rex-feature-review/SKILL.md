@@ -1,25 +1,28 @@
 ---
-name: feature-review
+name: rex-feature-review
 description: Review a feature branch that a remote worker pushed. Runs automatically when the worker finishes with DONE. It fetches the branch into a local worktree, checks it against the plan, runs verification, opens a diff tab in rex and reports findings. Use when a worker is DONE or the user asks to review a feature branch.
 ---
 
-# Feature review
+# Rex feature review
 
-Reviews work from `feature-dispatch` on this machine. It starts automatically when the worker finishes with `DONE`; the user shouldn't have to ask. Load the `rex` skill if you need to open tabs or read worker panes.
+Reviews work from `rex-feature-dispatch` on this machine. It starts automatically when the worker finishes with `DONE`; the user shouldn't have to ask. Load the `rex` skill if you need to open tabs or read worker panes.
 
 ```sh
 repo=<basename of git root>
 slug=<plan slug>
 wf="$HOME/.feature-workflow/$repo/$slug"
+HOST=$(jq -r .host "$wf/dispatch.json")   # host the feature was dispatched to
 ```
+
+Set `state` to `in-review` in `$wf/dispatch.json` when you start.
 
 ## 1. Check the worker's status
 
 ```sh
-rex -S "Home Server" run --wait --json -- cat ~/.feature-workflow/$repo/$slug/status
+rex -S "$HOST" run --wait --json -- cat ~/.feature-workflow/$repo/$slug/status
 ```
 
-Read the result from the pane with `rex -S "Home Server" capture`. If it isn't `DONE`, tell the user and stop unless they want a partial review. Copy the status file locally with `rex cp "Home Server:.feature-workflow/$repo/$slug/status" "$wf/status"`.
+Read the result from the pane with `rex -S "$HOST" capture`. If it isn't `DONE`, tell the user and stop unless they want a partial review. Copy the status file locally with `rex cp "$HOST:.feature-workflow/$repo/$slug/status" "$wf/status"`.
 
 The status file is the worker's claim, not proof. Confirm the branch is really on origin: `git ls-remote --exit-code --heads origin feature/$slug`. If it isn't, tell the user the push failed or the branch was deleted, and ask before pushing it from the host.
 
@@ -52,5 +55,5 @@ rex window new "Review: $slug" -c <review worktree> --keep-open --focus=false --
 
 Give a verdict (approve, request changes or reject) with findings ordered by severity and file references. Don't edit the code yourself and don't merge.
 
-- **Request changes:** write the findings to `$wf/review.md` and offer to send them to the worker. To do that, copy the file to the host and start a follow-up worker with `opencode run --continue` in the same worktree. The `feature-dispatch` skill describes the setup.
-- **Approve:** continue to the `feature-pr` skill to draft the PR and ask the user to approve the title and body. Don't merge.
+- **Request changes:** write the findings to `$wf/review.md` and offer to send them to the worker. To do that, copy the file to the host and start a follow-up worker with `opencode run --continue` in the same worktree. The `rex-feature-dispatch` skill describes the setup.
+- **Approve:** continue to the `rex-feature-pr` skill to draft the PR and ask the user to approve the title and body. Don't merge.
